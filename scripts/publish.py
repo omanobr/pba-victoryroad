@@ -44,9 +44,10 @@ def releases(repo: str, public: bool = False) -> list[dict]:
     return json.loads(gh("api", f"repos/{repo}/releases?per_page=50", public=public))
 
 
-def builds(repo: str, pattern: re.Pattern) -> tuple[dict | None, dict | None]:
-    """(newest normal build, newest test build if it is newer), as {version, tag, asset, notes}."""
-    normal = test = None
+def builds(repo: str, pattern: re.Pattern) -> tuple[list[dict], dict | None]:
+    """(the normal builds, newest first; the newest test build if it is newer than all of them), each as
+    {version, tag, asset, notes}."""
+    normals, test = [], None
     for rel in releases(repo):  # newest first
         if rel["draft"]:
             continue
@@ -55,18 +56,36 @@ def builds(repo: str, pattern: re.Pattern) -> tuple[dict | None, dict | None]:
             continue  # engine/runtime pre-releases have other assets
         b = {"version": pattern.match(asset)["v"], "tag": rel["tag_name"], "asset": asset, "notes": rel["body"] or ""}
         if rel["prerelease"]:
-            if normal is None and test is None:
+            if not normals and test is None:
                 test = b
-        elif normal is None:
-            normal = b
-    return normal, test
+        else:
+            normals.append(b)
+    return normals, test
 
 
 def public_notes(text: str) -> str:
     lines = [ln for ln in text.splitlines()
              if "Full Changelog" not in ln and "github.com/omanobr/victoryroad" not in ln and "Generated with" not in ln]
     text = "\n".join(lines).strip()
-    return re.sub(r"Pok[eé]mon Battle Advanced", "PBA", text)
+    return re.sub(r"Pok[eé]mon Battle Advanced", "PBA", text) or "Veja o LEIA-ME dentro do zip."
+
+
+def section(key: str, normals: list[dict], before: str | None) -> str:
+    """A console's part of the release notes: what changed since the version the last public release had (every
+    version in between, when several came out), or its notes folded away when it did not change."""
+    name, cur = CONSOLES[key][0], normals[0]
+    if before == cur["version"]:
+        return (f"## {name} {cur['version']} (sem mudança)\n\nO mesmo da release anterior.\n\n<details><summary>"
+                f"O que a {cur['version']} trouxe</summary>\n\n{public_notes(cur['notes'])}\n\n</details>")
+    new = []
+    for b in normals:
+        if b["version"] == before or len(new) == 5:
+            break
+        new.append(b)
+    if before is None or len(new) == 1:  # first time here, or one version since the last release
+        return f"## {name} {cur['version']}\n\n{public_notes(cur['notes'])}"
+    return f"## {name} {cur['version']}\n\nNovidades desde a {before}:\n\n" + "\n\n".join(
+        f"### {b['version']}\n\n{public_notes(b['notes'])}" for b in new)
 
 
 def fetch(key: str, b: dict, folder: Path) -> Path | None:
@@ -90,14 +109,19 @@ def main() -> int:
     if os.environ.get("CI") and not os.environ.get("GH_TOKEN"):
         print("sem o segredo PBA_READ_TOKEN: nada a fazer (veja o README, seção Publicação)")
         return 0
-    have = {r["tag_name"] for r in releases(PUBLIC, public=True)}
+    public = releases(PUBLIC, public=True)
+    have = {r["tag_name"] for r in public}
+    # The versions the last normal public release has (its tag: "ps5-0.4.4_nsw-0.4.0").
+    last = next((r["tag_name"] for r in public if not r["draft"] and not r["prerelease"]), "")
+    before = dict(part.split("-", 1) for part in last.split("_") if "-" in part)
     found = {key: builds(repo, pat) for key, (_, repo, pat) in CONSOLES.items()}
-    for key, (normal, test) in found.items():
-        print(f"{CONSOLES[key][0]}: normal {normal and normal['version']}, teste {test and test['version']}")
+    for key, (normals, test) in found.items():
+        print(f"{CONSOLES[key][0]}: normal {normals[0]['version'] if normals else None}, "
+              f"teste {test and test['version']}, na última release daqui {before.get(key.lower())}")
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         # The normal release: the current build of every console.
-        normal = {k: n for k, (n, _) in found.items() if n}
+        normal = {k: ns[0] for k, (ns, _) in found.items() if ns}
         tag = "_".join(f"{k.lower()}-{b['version']}" for k, b in normal.items())
         if normal and tag not in have:
             files = {k: fetch(k, b, folder) for k, b in normal.items()}
@@ -106,12 +130,13 @@ def main() -> int:
             if files and tag not in have:
                 title = " · ".join(f"{CONSOLES[k][0]} {normal[k]['version']}" for k in files)
                 notes = "Os PK Builders atuais. Baixe o do seu console; o tutorial está no README.\n\n" + "\n\n".join(
-                    f"## {CONSOLES[k][0]} {normal[k]['version']}\n\n"
-                    + (public_notes(normal[k]["notes"]) or "Veja o LEIA-ME dentro do zip.") for k in files)
+                    section(k, found[k][0], before.get(k.lower())) for k in files)
                 notes += "\n\nNenhum dos arquivos traz o jogo: baixe-o em https://thedaigan.itch.io/pba"
                 notes += "\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
                 print(f"publicando {tag}: {', '.join(f.name for f in files.values())}")
-                if not DRY:
+                if DRY:
+                    print("---- notas ----\n" + notes + "\n---------------")
+                else:
                     (folder / "notes.md").write_text(notes, encoding="utf-8")
                     gh("release", "create", tag, *map(str, files.values()), "--repo", PUBLIC, "--title", title,
                        "--notes-file", str(folder / "notes.md"), "--latest", public=True)

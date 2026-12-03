@@ -170,4 +170,5 @@ nele: no do PS5, nos arquivos `LICENSE-*`; no do Switch, na pasta `licenses/` (G
 O workflow **Publicar as builds** (`.github/workflows/publish.yml`) roda a cada hora e pode ser disparado à mão
 (Actions > Publicar as builds > Run workflow). Ele usa o segredo `PBA_READ_TOKEN`, um token *fine-grained* que só lê
 os repositórios onde as builds são feitas; sem ele, não faz nada. Um zip que traga qualquer coisa que não é pública
-não é publicado.
+não é publicado. O texto de cada release vem das notas das builds: as de todas as versões que saíram desde a última
+release daqui, e um console sem mudança aparece como "sem mudança", com as notas recolhidas.
