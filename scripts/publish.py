@@ -67,6 +67,8 @@ def public_notes(text: str) -> str:
     lines = [ln for ln in text.splitlines()
              if "Full Changelog" not in ln and "github.com/omanobr/victoryroad" not in ln and "Generated with" not in ln]
     text = "\n".join(lines).strip()
+    if text.startswith("#"):  # a title of its own: the section here already has one
+        text = text.split("\n", 1)[1].strip() if "\n" in text else ""
     return re.sub(r"Pok[eé]mon Battle Advanced", "PBA", text) or "Veja o LEIA-ME dentro do zip."
 
 
