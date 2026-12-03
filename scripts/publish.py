@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Publishes here the current PK Builder of each console: PBA-<version>-PS5.zip and PBA-<version>-NSW.zip.
+
+The builds are made in each console's own (private) repository. This takes the newest release of each, checks
+that its zip carries nothing of the game, gives it its public name and makes a release here with both, so the
+Latest release always has the current build of each console. A test build (a pre-release there, newer than the
+last normal one) becomes a pre-release here with only that console's zip. Nothing is published when nothing
+changed, so it can run every hour.
+
+Runs in the "Publicar as builds" workflow (.github/workflows/publish.yml) with the PBA_READ_TOKEN secret (reads
+the private repositories; the workflow's own token writes the releases here), or on a PC where gh is logged in:
+  python scripts/publish.py [--dry-run]
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+PUBLIC = "omanobr/pba-victoryroad"
+CONSOLES = {  # public suffix: where the builds come from and the name of the PK Builder zip there
+    "PS5": ("PS5", "omanobr/victoryroad-pba-ps5", re.compile(r"^PK-Builder-PS5-(?P<v>\d+(?:\.\d+)+)\.zip$")),
+    "NSW": ("Switch", "omanobr/victoryroad-pba", re.compile(r"^victoryroad-pba-v(?P<v>\d+(?:\.\d+)+)\.zip$")),
+}
+# Never published, inside a zip (under its top folder): notes about the game, diffs over its code, test drivers.
+NOT_PUBLIC = ("pipeline/game_patches/", "pipeline/bench/", "CLAUDE.md", "docs/DESCOBERTAS")
+DRY = "--dry-run" in sys.argv
+
+
+def gh(*args: str, public: bool = False) -> str:
+    env = dict(os.environ)
+    if public and env.get("GH_PUBLIC_TOKEN"):
+        env["GH_TOKEN"] = env["GH_PUBLIC_TOKEN"]
+    r = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", env=env)
+    if r.returncode:
+        raise SystemExit(f"gh {' '.join(args[:3])}: {r.stderr.strip()}")
+    return r.stdout
+
+
+def releases(repo: str, public: bool = False) -> list[dict]:
+    return json.loads(gh("api", f"repos/{repo}/releases?per_page=50", public=public))
+
+
+def builds(repo: str, pattern: re.Pattern) -> tuple[dict | None, dict | None]:
+    """(newest normal build, newest test build if it is newer), as {version, tag, asset, notes}."""
+    normal = test = None
+    for rel in releases(repo):  # newest first
+        if rel["draft"]:
+            continue
+        asset = next((a["name"] for a in rel["assets"] if pattern.match(a["name"])), None)
+        if not asset:
+            continue  # engine/runtime pre-releases have other assets
+        b = {"version": pattern.match(asset)["v"], "tag": rel["tag_name"], "asset": asset, "notes": rel["body"] or ""}
+        if rel["prerelease"]:
+            if normal is None and test is None:
+                test = b
+        elif normal is None:
+            normal = b
+    return normal, test
+
+
+def public_notes(text: str) -> str:
+    lines = [ln for ln in text.splitlines()
+             if "Full Changelog" not in ln and "github.com/omanobr/victoryroad" not in ln and "Generated with" not in ln]
+    text = "\n".join(lines).strip()
+    return re.sub(r"Pok[eé]mon Battle Advanced", "PBA", text)
+
+
+def fetch(key: str, b: dict, folder: Path) -> Path | None:
+    """The build's zip under its public name, or None when it carries something that is not public."""
+    _, repo, _ = CONSOLES[key]
+    gh("release", "download", b["tag"], "--repo", repo, "--pattern", b["asset"], "--dir", str(folder), "--clobber")
+    src = folder / b["asset"]
+    names = zipfile.ZipFile(src).namelist()
+    inner = [n.split("/", 1)[1] if "/" in n else n for n in names]
+    bad = sorted({n for n in inner if n.startswith(NOT_PUBLIC)})
+    if bad:
+        print(f"  {key} {b['version']}: NÃO publicado, o zip traz {len(bad)} arquivo(s) que não são públicos "
+              f"(ex.: {bad[0]})")
+        return None
+    out = folder / f"PBA-{b['version']}-{key}.zip"
+    src.replace(out)
+    return out
+
+
+def main() -> int:
+    if os.environ.get("CI") and not os.environ.get("GH_TOKEN"):
+        print("sem o segredo PBA_READ_TOKEN: nada a fazer (veja o README, seção Publicação)")
+        return 0
+    have = {r["tag_name"] for r in releases(PUBLIC, public=True)}
+    found = {key: builds(repo, pat) for key, (_, repo, pat) in CONSOLES.items()}
+    for key, (normal, test) in found.items():
+        print(f"{CONSOLES[key][0]}: normal {normal and normal['version']}, teste {test and test['version']}")
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        # The normal release: the current build of every console.
+        normal = {k: n for k, (n, _) in found.items() if n}
+        tag = "_".join(f"{k.lower()}-{b['version']}" for k, b in normal.items())
+        if normal and tag not in have:
+            files = {k: fetch(k, b, folder) for k, b in normal.items()}
+            files = {k: f for k, f in files.items() if f}
+            tag = "_".join(f"{k.lower()}-{normal[k]['version']}" for k in files)
+            if files and tag not in have:
+                title = " · ".join(f"{CONSOLES[k][0]} {normal[k]['version']}" for k in files)
+                notes = "Os PK Builders atuais. Baixe o do seu console; o tutorial está no README.\n\n" + "\n\n".join(
+                    f"## {CONSOLES[k][0]} {normal[k]['version']}\n\n"
+                    + (public_notes(normal[k]["notes"]) or "Veja o LEIA-ME dentro do zip.") for k in files)
+                notes += "\n\nNenhum dos arquivos traz o jogo: baixe-o em https://thedaigan.itch.io/pba"
+                notes += "\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+                print(f"publicando {tag}: {', '.join(f.name for f in files.values())}")
+                if not DRY:
+                    (folder / "notes.md").write_text(notes, encoding="utf-8")
+                    gh("release", "create", tag, *map(str, files.values()), "--repo", PUBLIC, "--title", title,
+                       "--notes-file", str(folder / "notes.md"), "--latest", public=True)
+        # Test builds: a pre-release each, not Latest.
+        for key, (_, test) in found.items():
+            if not test:
+                continue
+            ttag = f"{key.lower()}-{test['version']}-teste"
+            if ttag in have:
+                continue
+            f = fetch(key, test, folder)
+            if f:
+                print(f"publicando {ttag} (teste): {f.name}")
+                if not DRY:
+                    (folder / "notes.md").write_text(
+                        f"Versão de teste do {CONSOLES[key][0]}. A versão normal é a da release Latest.\n\n"
+                        + public_notes(test["notes"]), encoding="utf-8")
+                    gh("release", "create", ttag, str(f), "--repo", PUBLIC, "--title",
+                       f"{CONSOLES[key][0]} {test['version']} (teste)", "--notes-file", str(folder / "notes.md"),
+                       "--prerelease", "--latest=false", public=True)
+    print("pronto")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

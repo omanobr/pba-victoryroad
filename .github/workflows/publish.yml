@@ -1,0 +1,27 @@
+# Publishes here the current PK Builder of each console (scripts/publish.py): every hour and by hand
+# (Actions > Publicar as builds > Run workflow). Needs the PBA_READ_TOKEN secret, a fine-grained token that
+# can read the two private repositories where the builds are made; without it the run does nothing.
+name: Publicar as builds
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish what is new
+        env:
+          GH_TOKEN: ${{ secrets.PBA_READ_TOKEN }}
+          GH_PUBLIC_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish.py
