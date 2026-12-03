@@ -56,6 +56,10 @@ porta 2121 (o ftpsrv, por exemplo) ou um pendrive; o jogo **para Windows**.
 `/data/GodotPS5/userdata/` e não são apagados. O `LEIA-ME.md` dentro do zip explica o resto (online, klog, linha de
 comando).
 
+**Estado:** o jogo roda num PS5 Pro (firmware 13.60, kstuffNG, ShadowMountPlus) pelo Vulkan desde 2026-12-01. As
+novidades de cada versão são testadas no PC, com a mesma engine compilada para Linux; as notas da release dizem o
+que ainda não foi visto no console.
+
 ## Switch: tutorial rápido
 
 **Você precisa de:** um Nintendo Switch 1 desbloqueado, com o [Atmosphère](https://github.com/Atmosphere-NX/Atmosphere)
@@ -68,10 +72,14 @@ com o `.exe` e o `.pck`). Internet não é necessária.
 2. Abra o **`PK Builder.exe`**. Não precisa instalar nada.
 3. **Painel 1:** escolha a **pasta do jogo** (ou o `.pck`). O programa confere o jogo e mostra a versão. Avisos (⚠)
    são normais (o Discord e o online do PC não funcionam no console); só um erro (✖) impede a geração.
-4. **Opções:** deixe marcada **Incluir a versão Vulkan (recomendado)**; a tradução para o português é opcional.
+4. **Opções:** deixe marcada **Incluir a versão Vulkan (recomendado)** e marque **Tradução para o português** se
+   quiser falas e menus traduzidos (os nomes de golpes, itens, tipos e lugares ficam em inglês).
 5. Clique em **Gerar para Switch**. Leva segundos.
 6. Ponha o cartão SD no PC e clique em **Copiar para o cartão SD…**, escolhendo a **raiz** do cartão (ex.: `E:\`).
    Também dá para copiar à mão a pasta `switch` gerada para a raiz do cartão.
+
+No cartão fica `sdmc:/switch/<jogo>/` com o `.nro` (o que o hbmenu abre; passa sozinho para o Vulkan), o `.vulkan`,
+o `.pck` e o `pk_traducao.json`; a pasta `dados/` (saves, opções, cache de shaders) o jogo cria e nunca é apagada.
 
 **No Switch:**
 - Abra o hbmenu em **modo título**: segure **R** ao abrir qualquer jogo instalado e escolha o jogo. Pelo álbum falta
@@ -82,8 +90,13 @@ com o `.exe` e o `.pck`). Internet não é necessária.
   OpenGL na próxima abertura.
 - Algum problema: os logs ficam ao lado do `.nro`.
 
-**Versão nova do jogo:** escolha a pasta nova no PK Builder, **Gerar para Switch** e **Copiar para o cartão SD…**. A
-pasta `dados/`, com os saves, fica. Um PK Builder novo só é preciso quando sai uma release nova aqui.
+**Versão nova do jogo:** escolha a pasta nova no PK Builder, **Gerar para Switch** e **Copiar para o cartão SD…**. O
+`.nro`, o `.vulkan`, o `.pck` e o `pk_traducao.json` são trocados juntos; a pasta `dados/`, com os saves, fica. Com a
+tradução, falas novas daquela versão aparecem em inglês até serem traduzidas. Um PK Builder novo só é preciso quando
+sai uma release nova aqui.
+
+**Estado:** testado no PC, com a mesma engine nas configurações do Switch; ainda não visto num Switch. Os logs ao lado
+do `.nro` (`<jogo>.log` e `<jogo>.vulkan.log`) ajudam.
 
 ## Como foi feito
 
@@ -149,8 +162,8 @@ Este projeto só existe porque muita gente publicou o que fez. Obrigado a todos.
 - [unofficial-stremio-ps5-port](https://github.com/Sp9nky/unofficial-stremio-ps5-port): app OpenGL + `.ffpfsc` + ShadowMountPlus.
 - [playden-ps5](https://github.com/leolobato/playden-ps5): o erro CE-107750-0 (permissões pelo FTP).
 
-Feito com a ajuda do [Claude Code](https://claude.com/claude-code). As licenças do que vai dentro de cada zip estão nos
-arquivos `LICENSE-*` que vêm nele.
+Feito com a ajuda do [Claude Code](https://claude.com/claude-code). As licenças do que vai dentro de cada zip vêm
+nele: no do PS5, nos arquivos `LICENSE-*`; no do Switch, na pasta `licenses/` (Godot, godot-switch-nro, libnx, Mesa).
 
 ## Publicação
 
